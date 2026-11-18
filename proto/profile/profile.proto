@@ -5,6 +5,9 @@ option go_package = "github.com/katuva/wallet/proto/profile";
 
 service ProfileService {
   rpc Register(RegisterRequest) returns (RegisterResponse);
+  rpc Get(GetProfileRequest) returns (RegisterResponse);
+  // Newest first; page is 1-based, page_size at most 100.
+  rpc List(ListProfilesRequest) returns (ListProfilesResponse);
 }
 
 message RegisterRequest {
@@ -16,10 +19,30 @@ message RegisterRequest {
   optional string metadata    = 6;
 }
 
+// A profile; Register, Get and List all return this shape.
 message RegisterResponse {
   string id          = 1;
   string external_id = 2;
   string type        = 3;
   string full_name   = 4;
   string email       = 5;
+}
+
+message GetProfileRequest {
+  string id = 1;
+}
+
+message ListProfilesRequest {
+  optional string external_id = 1;
+  optional string type        = 2; // individual | business
+  optional string search      = 3; // full name, email or phone
+  int32           page        = 4;
+  int32           page_size   = 5;
+}
+
+message ListProfilesResponse {
+  repeated RegisterResponse data      = 1;
+  int32                     page      = 2;
+  int32                     page_size = 3;
+  int64                     total     = 4;
 }

@@ -33,6 +33,7 @@ func Router(svc Services) *chi.Mux {
 	r.Route("/wallet", func(wr chi.Router) {
 		wr.Post("/create", wallets.Create)
 		wr.Get("/", wallets.List)
+		wr.Get("/summary", wallets.Summary)
 		wr.Get("/number/{number}", wallets.GetByNumber)
 		wr.Get("/profile/{profileId}", wallets.ListByProfile)
 		wr.Get("/{id}", wallets.Get)

@@ -36,8 +36,26 @@ type WalletReqDto struct {
 }
 
 type ProfileDto struct {
-	FullName string    `json:"full_name"`
-	ID       uuid.UUID `json:"id"`
+	FullName string             `json:"full_name"`
+	ID       uuid.UUID          `json:"id"`
+	Type     models.ProfileType `json:"type"`
+}
+
+// WalletSummaryDto totals a merchant's wallets in one currency.
+type WalletSummaryDto struct {
+	Currency          string `json:"currency"`
+	Wallets           int64  `json:"wallets"`
+	Active            int64  `json:"active"`
+	AvailableBalance  Money  `json:"available_balance"`
+	ProcessingBalance Money  `json:"processing_balance"`
+	ActualBalance     Money  `json:"actual_balance"`
+}
+
+// WalletSummaryResDto is a merchant's wallet totals, one row per currency,
+// largest actual balance first.
+type WalletSummaryResDto struct {
+	MerchantID uuid.UUID          `json:"merchant_id"`
+	Currencies []WalletSummaryDto `json:"currencies"`
 }
 
 type WalletResDto struct {

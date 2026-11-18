@@ -7,6 +7,11 @@ option go_package = "github.com/katuva/wallet/proto/wallet";
 service WalletService {
   rpc Create(CreateWalletRequest) returns (WalletResponse);
   rpc Get(GetWalletRequest) returns (WalletResponse);
+  rpc GetByNumber(GetWalletByNumberRequest) returns (WalletResponse);
+  // Newest first; page is 1-based, page_size at most 100.
+  rpc List(ListWalletsRequest) returns (ListWalletsResponse);
+  // A merchant's wallet totals per currency, largest actual balance first.
+  rpc Summary(WalletSummaryRequest) returns (WalletSummaryResponse);
 }
 
 message CreateWalletRequest {
@@ -19,9 +24,48 @@ message GetWalletRequest {
   string id = 1;
 }
 
+message GetWalletByNumberRequest {
+  string number = 1; // e.g. W100077
+}
+
+message ListWalletsRequest {
+  optional string merchant_id = 1;
+  optional string profile_id  = 2;
+  optional string currency    = 3;
+  optional string status      = 4; // active | suspended | frozen | closed
+  int32           page        = 5;
+  int32           page_size   = 6;
+}
+
+message ListWalletsResponse {
+  repeated WalletResponse data      = 1;
+  int32                   page      = 2;
+  int32                   page_size = 3;
+  int64                   total     = 4;
+}
+
+message WalletSummaryRequest {
+  string merchant_id = 1;
+}
+
+message WalletCurrencySummary {
+  string currency           = 1;
+  int64  wallets            = 2;
+  int64  active             = 3;
+  string available_balance  = 4;
+  string processing_balance = 5;
+  string actual_balance     = 6;
+}
+
+message WalletSummaryResponse {
+  string                         merchant_id = 1;
+  repeated WalletCurrencySummary currencies  = 2;
+}
+
 message ProfileDto {
   string id        = 1;
   string full_name = 2;
+  string type      = 3; // individual | business
 }
 
 message WalletResponse {

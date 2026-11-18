@@ -36,9 +36,9 @@ const (
 // selectProfileName keeps association loads to the two columns the DTO uses.
 func selectProfileName(db *gorm.DB) *gorm.DB { return db.Select("id", "full_name") }
 
-// withOwners joins the profile and merchant names in the same query.
+// withOwners joins the profile and merchant names and types in the same query.
 func (w *WalletService) withOwners(q *gorm.DB) *gorm.DB {
-	return q.Joins("Profile", w.db.Select("id", "full_name")).Joins("Merchant", w.db.Select("id", "full_name"))
+	return q.Joins("Profile", w.db.Select("id", "full_name", "type")).Joins("Merchant", w.db.Select("id", "full_name", "type"))
 }
 
 // Get returns a wallet with its profile and merchant loaded.
@@ -261,10 +261,57 @@ func walletToDto(w models.Wallet) types.WalletResDto {
 		ProcessingBalance: types.MoneyFromMinor(w.ProcessingBalance, exp),
 		ActualBalance:     types.MoneyFromMinor(w.ActualBalance, exp),
 		Version:           w.Version,
-		Profile:           types.ProfileDto{ID: w.Profile.ID, FullName: w.Profile.FullName},
+		Profile:           types.ProfileDto{ID: w.Profile.ID, FullName: w.Profile.FullName, Type: w.Profile.Type},
 	}
 	if w.Merchant != nil {
-		dto.Merchant = types.ProfileDto{ID: w.Merchant.ID, FullName: w.Merchant.FullName}
+		dto.Merchant = types.ProfileDto{ID: w.Merchant.ID, FullName: w.Merchant.FullName, Type: w.Merchant.Type}
 	}
 	return dto
+}
+
+// summaryRow is one currency of a merchant's wallet totals, in minor units.
+type summaryRow struct {
+	Currency   string
+	Wallets    int64
+	Active     int64
+	Available  int64
+	Processing int64
+	Actual     int64
+}
+
+// Summary totals a merchant's wallets per currency in one grouped query
+// (wallets are indexed by merchant_id), largest actual balance first.
+func (w *WalletService) Summary(merchantID uuid.UUID) (types.WalletSummaryResDto, error) {
+	var rows []summaryRow
+	err := w.db.Model(&models.Wallet{}).
+		Select(`currency,
+			count(*) AS wallets,
+			count(*) FILTER (WHERE status = ?) AS active,
+			coalesce(sum(available_balance), 0)::bigint AS available,
+			coalesce(sum(processing_balance), 0)::bigint AS processing,
+			coalesce(sum(actual_balance), 0)::bigint AS actual`, models.WalletStatusActive).
+		Where("merchant_id = ?", merchantID).
+		Group("currency").
+		Order("actual DESC, currency").
+		Scan(&rows).Error
+	if err != nil {
+		return types.WalletSummaryResDto{}, fmt.Errorf("summarise wallets: %w", err)
+	}
+
+	out := types.WalletSummaryResDto{MerchantID: merchantID, Currencies: make([]types.WalletSummaryDto, 0, len(rows))}
+	for _, r := range rows {
+		exp := 2
+		if c, ok := currency.Lookup(r.Currency); ok {
+			exp = c.Exponent
+		}
+		out.Currencies = append(out.Currencies, types.WalletSummaryDto{
+			Currency:          r.Currency,
+			Wallets:           r.Wallets,
+			Active:            r.Active,
+			AvailableBalance:  types.MoneyFromMinor(r.Available, exp),
+			ProcessingBalance: types.MoneyFromMinor(r.Processing, exp),
+			ActualBalance:     types.MoneyFromMinor(r.Actual, exp),
+		})
+	}
+	return out, nil
 }

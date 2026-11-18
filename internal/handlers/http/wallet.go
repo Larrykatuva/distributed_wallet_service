@@ -58,6 +58,25 @@ func (h *WalletHandler) GetByNumber(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, wallet)
 }
 
+// Summary: GET /wallet/summary?merchant_id= — a merchant's wallet totals per currency.
+func (h *WalletHandler) Summary(w http.ResponseWriter, r *http.Request) {
+	fe := validation.FieldErrors{}
+	merchantID := queryUUID(r, "merchant_id", fe)
+	if merchantID == nil && len(fe) == 0 {
+		fe["merchant_id"] = "is required"
+	}
+	if len(fe) > 0 {
+		writeError(w, http.StatusBadRequest, fe)
+		return
+	}
+	summary, err := h.wallets.Summary(*merchantID)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, summary)
+}
+
 // List: GET /wallet?merchant_id=&profile_id=&currency=&status=&page=&page_size=
 func (h *WalletHandler) List(w http.ResponseWriter, r *http.Request) {
 	fe := validation.FieldErrors{}

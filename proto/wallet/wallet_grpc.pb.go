@@ -19,8 +19,11 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	WalletService_Create_FullMethodName = "/wallet.WalletService/Create"
-	WalletService_Get_FullMethodName    = "/wallet.WalletService/Get"
+	WalletService_Create_FullMethodName      = "/wallet.WalletService/Create"
+	WalletService_Get_FullMethodName         = "/wallet.WalletService/Get"
+	WalletService_GetByNumber_FullMethodName = "/wallet.WalletService/GetByNumber"
+	WalletService_List_FullMethodName        = "/wallet.WalletService/List"
+	WalletService_Summary_FullMethodName     = "/wallet.WalletService/Summary"
 )
 
 // WalletServiceClient is the client API for WalletService service.
@@ -31,6 +34,11 @@ const (
 type WalletServiceClient interface {
 	Create(ctx context.Context, in *CreateWalletRequest, opts ...grpc.CallOption) (*WalletResponse, error)
 	Get(ctx context.Context, in *GetWalletRequest, opts ...grpc.CallOption) (*WalletResponse, error)
+	GetByNumber(ctx context.Context, in *GetWalletByNumberRequest, opts ...grpc.CallOption) (*WalletResponse, error)
+	// Newest first; page is 1-based, page_size at most 100.
+	List(ctx context.Context, in *ListWalletsRequest, opts ...grpc.CallOption) (*ListWalletsResponse, error)
+	// A merchant's wallet totals per currency, largest actual balance first.
+	Summary(ctx context.Context, in *WalletSummaryRequest, opts ...grpc.CallOption) (*WalletSummaryResponse, error)
 }
 
 type walletServiceClient struct {
@@ -61,6 +69,36 @@ func (c *walletServiceClient) Get(ctx context.Context, in *GetWalletRequest, opt
 	return out, nil
 }
 
+func (c *walletServiceClient) GetByNumber(ctx context.Context, in *GetWalletByNumberRequest, opts ...grpc.CallOption) (*WalletResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(WalletResponse)
+	err := c.cc.Invoke(ctx, WalletService_GetByNumber_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *walletServiceClient) List(ctx context.Context, in *ListWalletsRequest, opts ...grpc.CallOption) (*ListWalletsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListWalletsResponse)
+	err := c.cc.Invoke(ctx, WalletService_List_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *walletServiceClient) Summary(ctx context.Context, in *WalletSummaryRequest, opts ...grpc.CallOption) (*WalletSummaryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(WalletSummaryResponse)
+	err := c.cc.Invoke(ctx, WalletService_Summary_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // WalletServiceServer is the server API for WalletService service.
 // All implementations must embed UnimplementedWalletServiceServer
 // for forward compatibility.
@@ -69,6 +107,11 @@ func (c *walletServiceClient) Get(ctx context.Context, in *GetWalletRequest, opt
 type WalletServiceServer interface {
 	Create(context.Context, *CreateWalletRequest) (*WalletResponse, error)
 	Get(context.Context, *GetWalletRequest) (*WalletResponse, error)
+	GetByNumber(context.Context, *GetWalletByNumberRequest) (*WalletResponse, error)
+	// Newest first; page is 1-based, page_size at most 100.
+	List(context.Context, *ListWalletsRequest) (*ListWalletsResponse, error)
+	// A merchant's wallet totals per currency, largest actual balance first.
+	Summary(context.Context, *WalletSummaryRequest) (*WalletSummaryResponse, error)
 	mustEmbedUnimplementedWalletServiceServer()
 }
 
@@ -84,6 +127,15 @@ func (UnimplementedWalletServiceServer) Create(context.Context, *CreateWalletReq
 }
 func (UnimplementedWalletServiceServer) Get(context.Context, *GetWalletRequest) (*WalletResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Get not implemented")
+}
+func (UnimplementedWalletServiceServer) GetByNumber(context.Context, *GetWalletByNumberRequest) (*WalletResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetByNumber not implemented")
+}
+func (UnimplementedWalletServiceServer) List(context.Context, *ListWalletsRequest) (*ListWalletsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method List not implemented")
+}
+func (UnimplementedWalletServiceServer) Summary(context.Context, *WalletSummaryRequest) (*WalletSummaryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Summary not implemented")
 }
 func (UnimplementedWalletServiceServer) mustEmbedUnimplementedWalletServiceServer() {}
 func (UnimplementedWalletServiceServer) testEmbeddedByValue()                       {}
@@ -142,6 +194,60 @@ func _WalletService_Get_Handler(srv interface{}, ctx context.Context, dec func(i
 	return interceptor(ctx, in, info, handler)
 }
 
+func _WalletService_GetByNumber_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetWalletByNumberRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(WalletServiceServer).GetByNumber(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: WalletService_GetByNumber_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(WalletServiceServer).GetByNumber(ctx, req.(*GetWalletByNumberRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _WalletService_List_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListWalletsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(WalletServiceServer).List(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: WalletService_List_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(WalletServiceServer).List(ctx, req.(*ListWalletsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _WalletService_Summary_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(WalletSummaryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(WalletServiceServer).Summary(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: WalletService_Summary_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(WalletServiceServer).Summary(ctx, req.(*WalletSummaryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // WalletService_ServiceDesc is the grpc.ServiceDesc for WalletService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -156,6 +262,18 @@ var WalletService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Get",
 			Handler:    _WalletService_Get_Handler,
+		},
+		{
+			MethodName: "GetByNumber",
+			Handler:    _WalletService_GetByNumber_Handler,
+		},
+		{
+			MethodName: "List",
+			Handler:    _WalletService_List_Handler,
+		},
+		{
+			MethodName: "Summary",
+			Handler:    _WalletService_Summary_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
