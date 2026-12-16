@@ -38,6 +38,9 @@ message CreditWalletMsg {
   string purpose         = 3;
   string transaction_id  = 4;
   string idempotency_key = 5;
+  // The transaction's created_at: the ledger search for idempotency_key starts
+  // from it. 0 (a sender that predates the field) searches every month.
+  int64  transaction_created_at_unix = 6;
 }
 
 message DebitWalletMsg {
@@ -46,6 +49,9 @@ message DebitWalletMsg {
   string purpose         = 3;
   string transaction_id  = 4;
   string idempotency_key = 5;
+  // The transaction's created_at: the ledger search for idempotency_key starts
+  // from it. 0 (a sender that predates the field) searches every month.
+  int64  transaction_created_at_unix = 6;
 }
 
 // Reply from a WalletActor. An empty error_code means success.

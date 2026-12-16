@@ -447,9 +447,9 @@ func (t *TransactionActor) send(ctx actor.Context, tr *transfer, action models.L
 	}
 	txID := t.transactionID.String()
 	if action == models.LedgerTypeCredit {
-		ctx.Request(pid, &pb.CreditWalletMsg{WalletId: tr.walletID.String(), Amount: tr.amount, Purpose: purpose, TransactionId: txID, IdempotencyKey: key.String()})
+		ctx.Request(pid, &pb.CreditWalletMsg{WalletId: tr.walletID.String(), Amount: tr.amount, Purpose: purpose, TransactionId: txID, IdempotencyKey: key.String(), TransactionCreatedAtUnix: t.createdAt.Unix()})
 	} else {
-		ctx.Request(pid, &pb.DebitWalletMsg{WalletId: tr.walletID.String(), Amount: tr.amount, Purpose: purpose, TransactionId: txID, IdempotencyKey: key.String()})
+		ctx.Request(pid, &pb.DebitWalletMsg{WalletId: tr.walletID.String(), Amount: tr.amount, Purpose: purpose, TransactionId: txID, IdempotencyKey: key.String(), TransactionCreatedAtUnix: t.createdAt.Unix()})
 	}
 	return true
 }
@@ -798,10 +798,11 @@ func (t *TransactionActor) markReversed(db *gorm.DB, rrn string, now time.Time) 
 	var original models.Transaction
 	res := db.Model(&original).
 		Clauses(clause.Returning{Columns: []clause.Column{{Name: "id"}, {Name: "rrn"}, {Name: "order_id"}}}).
-		// The original predates the reversal (t.createdAt is the reversal's
-		// creation less a minute), so future partitions are skipped too.
+		// The original predates the reversal, so future partitions are skipped
+		// too. t.createdAt is the reversal's creation less a minute, in whole
+		// seconds: two minutes on covers an original made in the same second.
 		Where("rrn = ? AND status = ? AND created_at >= ? AND created_at < ?", rrn, models.TransactionStatusSuccess,
-			t.createdAt.Add(-reversalLookback), t.createdAt.Add(time.Minute)).
+			t.createdAt.Add(-reversalLookback), t.createdAt.Add(2*time.Minute)).
 		Updates(map[string]any{
 			"status":     models.TransactionStatusReversed,
 			"narration":  "Transaction reversed",

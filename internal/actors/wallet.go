@@ -57,10 +57,10 @@ func (w *WalletActor) Receive(ctx actor.Context) {
 		}
 
 	case *pb.CreditWalletMsg:
-		w.handle(ctx, models.LedgerTypeCredit, msg.WalletId, msg.TransactionId, msg.IdempotencyKey, msg.Amount, msg.Purpose)
+		w.handle(ctx, models.LedgerTypeCredit, msg.WalletId, msg.TransactionId, msg.IdempotencyKey, msg.Amount, msg.Purpose, msg.TransactionCreatedAtUnix)
 
 	case *pb.DebitWalletMsg:
-		w.handle(ctx, models.LedgerTypeDebit, msg.WalletId, msg.TransactionId, msg.IdempotencyKey, msg.Amount, msg.Purpose)
+		w.handle(ctx, models.LedgerTypeDebit, msg.WalletId, msg.TransactionId, msg.IdempotencyKey, msg.Amount, msg.Purpose, msg.TransactionCreatedAtUnix)
 	}
 }
 
@@ -68,7 +68,7 @@ type applyResult struct {
 	initial, updated int64
 }
 
-func (w *WalletActor) handle(ctx actor.Context, action models.LedgerType, walletIDStr, txIDStr, keyStr string, amount int64, purpose string) {
+func (w *WalletActor) handle(ctx actor.Context, action models.LedgerType, walletIDStr, txIDStr, keyStr string, amount int64, purpose string, txCreatedAt int64) {
 	reply := &pb.WalletResultMsg{
 		WalletId:       walletIDStr,
 		TransactionId:  txIDStr,
@@ -76,7 +76,7 @@ func (w *WalletActor) handle(ctx actor.Context, action models.LedgerType, wallet
 		Amount:         amount,
 	}
 
-	res, err := w.apply(action, walletIDStr, txIDStr, keyStr, amount, purpose)
+	res, err := w.apply(action, walletIDStr, txIDStr, keyStr, amount, purpose, txCreatedAt)
 	if err != nil {
 		we := wrapInternal(err)
 		reply.ErrorCode = string(we.Code)
@@ -94,7 +94,7 @@ func (w *WalletActor) handle(ctx actor.Context, action models.LedgerType, wallet
 	}
 }
 
-func (w *WalletActor) apply(action models.LedgerType, walletIDStr, txIDStr, keyStr string, amount int64, purpose string) (applyResult, error) {
+func (w *WalletActor) apply(action models.LedgerType, walletIDStr, txIDStr, keyStr string, amount int64, purpose string, txCreatedAt int64) (applyResult, error) {
 	walletID, err := uuid.Parse(walletIDStr)
 	if err != nil {
 		return applyResult{}, newWalletError(CodeInvalidMessage, "wallet_id is not a UUID")
@@ -117,7 +117,7 @@ func (w *WalletActor) apply(action models.LedgerType, walletIDStr, txIDStr, keyS
 
 	// Idempotency: a redelivered message must not move the balance twice.
 	// Safe without locking because this actor is the only writer for the wallet.
-	if prior, found, err := w.findLedger(walletID, key); err != nil {
+	if prior, found, err := w.findLedger(walletID, key, txCreatedAt); err != nil {
 		return applyResult{}, wrapInternal(err)
 	} else if found {
 		return applyResult{initial: prior.InitialBalance, updated: prior.UpdatedBalance}, nil
@@ -189,13 +189,25 @@ func (w *WalletActor) load(walletID uuid.UUID) (*models.Wallet, error) {
 	return &wallet, nil
 }
 
-func (w *WalletActor) findLedger(walletID, key uuid.UUID) (*models.Ledger, bool, error) {
+// ledgerSearchMargin is how far before the transaction findLedger starts. The
+// ledger row is never older than its transaction, but another node may have
+// stamped it, so the margin must exceed any clock difference: a missed row
+// would move the balance twice.
+const ledgerSearchMargin = 24 * time.Hour
+
+// findLedger looks for the ledger row that already carries key. txCreatedAt
+// (unix seconds) bounds created_at so only the months since the transaction
+// are read; without it every month is.
+func (w *WalletActor) findLedger(walletID, key uuid.UUID, txCreatedAt int64) (*models.Ledger, bool, error) {
 	var ledger models.Ledger
-	err := w.db.
+	q := w.db.
 		Select("id", "initial_balance", "updated_balance").
-		Where("wallet_id = ? AND idempotency_key = ?", walletID, key).
-		Limit(1).
-		Find(&ledger).Error
+		Where("wallet_id = ? AND idempotency_key = ?", walletID, key)
+	if txCreatedAt > 0 {
+		q = q.Where("created_at >= ? AND created_at < ?",
+			time.Unix(txCreatedAt, 0).Add(-ledgerSearchMargin), time.Now().Add(24*time.Hour))
+	}
+	err := q.Limit(1).Find(&ledger).Error
 	if err != nil {
 		return nil, false, err
 	}
