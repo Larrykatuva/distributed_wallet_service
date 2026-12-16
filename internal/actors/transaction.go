@@ -16,11 +16,14 @@ import (
 
 // stage is the TransactionActor lifecycle. Transitions only move forward:
 //
-//	idle → processing (debits) → crediting (credits) → finalized
-//	       any refusal in either → reversing → finalized
+//	idle → processing (phase by phase, see phaseOf) → finalized
+//	       any refusal in a phase → reversing → finalized
 //
-// Credits are sent only once every debit has applied, so a refused debit
-// never leaves money with a recipient that has to be clawed back.
+// Within processing, credits are sent only once every debit has applied, so
+// a refused debit never leaves money with a recipient that has to be clawed
+// back. A deposit (money arriving from outside: initial credits and no
+// initial debit) first credits the arriving money, so the fee debits that
+// follow are paid out of it.
 type stage int
 
 const (
@@ -28,7 +31,6 @@ const (
 	stageProcessing
 	stageReversing
 	stageFinalized
-	stageCrediting
 )
 
 // DefaultReplyTimeout is the tick at which the orchestrator re-sends legs that
@@ -112,6 +114,7 @@ type TransactionActor struct {
 	createdAt     time.Time // lower bound for partition pruning
 	transfers     []transfer
 	stage         stage
+	phase         int // the processing phase being worked on (see phaseOf)
 	timer         *time.Timer
 	ticks         int // timer ticks in the current stage
 	replies       int // arrival counter for ordering wallet replies
@@ -215,6 +218,7 @@ func (t *TransactionActor) start(ctx actor.Context, msg *pb.StartTransactionMsg)
 	}
 
 	t.stage = stageProcessing
+	t.phase = t.firstOpenPhase()
 	t.fireLegs(ctx)
 	t.armTimeout(ctx)
 	t.advance(ctx)
@@ -299,9 +303,7 @@ func (t *TransactionActor) resume(ctx actor.Context) {
 		logger.InfoLog.Printf("txn %s: resumed in reversing stage", t.transactionID)
 	} else {
 		t.stage = stageProcessing
-		if t.debitsApplied() {
-			t.stage = stageCrediting
-		}
+		t.phase = t.firstOpenPhase()
 		for i := range t.transfers {
 			tr := &t.transfers[i]
 			if tr.applied {
@@ -329,36 +331,79 @@ func (t *TransactionActor) fireLegs(ctx actor.Context) {
 	}
 }
 
-// fireCredits starts the credit stage once every debit has applied.
-func (t *TransactionActor) fireCredits(ctx actor.Context) {
-	t.stage = stageCrediting
-	t.ticks = 0
-	t.fireLegs(ctx)
-	t.armTimeout(ctx)
+// Processing phases, in order. phaseArriving holds only a deposit's initial
+// credits (money arriving from outside); a transfer funded by an initial
+// debit has none and starts with its debits, as before.
+const (
+	phaseArriving = iota
+	phaseDebits
+	phaseCredits
+	phaseCount
+)
+
+// phaseOf is the processing phase a leg is sent in.
+func (t *TransactionActor) phaseOf(tr *transfer) int {
+	if tr.action == models.LedgerTypeDebit {
+		return phaseDebits
+	}
+	if tr.isInitial && t.isDeposit() {
+		return phaseArriving
+	}
+	return phaseCredits
 }
 
-// inStage reports whether a leg is worked on in the current stage.
+// isDeposit reports whether the money comes from outside: no leg debits an
+// initial wallet. Other transactions must have one (the service enforces it).
+func (t *TransactionActor) isDeposit() bool {
+	for i := range t.transfers {
+		if t.transfers[i].isInitial && t.transfers[i].action == models.LedgerTypeDebit {
+			return false
+		}
+	}
+	return true
+}
+
+// firstOpenPhase is the earliest phase with a leg not yet applied (the last
+// phase when all have applied, so advance finalizes).
+func (t *TransactionActor) firstOpenPhase() int {
+	for p := phaseArriving; p < phaseCount; p++ {
+		for i := range t.transfers {
+			if t.phaseOf(&t.transfers[i]) == p && !t.transfers[i].applied {
+				return p
+			}
+		}
+	}
+	return phaseCredits
+}
+
+// nextPhase moves to the next phase that has legs and sends them; false when
+// none is left.
+func (t *TransactionActor) nextPhase(ctx actor.Context) bool {
+	for p := t.phase + 1; p < phaseCount; p++ {
+		for i := range t.transfers {
+			if t.phaseOf(&t.transfers[i]) == p {
+				t.phase = p
+				t.ticks = 0
+				t.fireLegs(ctx)
+				t.armTimeout(ctx)
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// inStage reports whether a leg is worked on in the current stage (and, while
+// processing, the current phase).
 func (t *TransactionActor) inStage(tr *transfer) bool {
-	switch t.stage {
-	case stageProcessing:
-		return tr.action == models.LedgerTypeDebit
-	case stageCrediting:
-		return tr.action == models.LedgerTypeCredit
+	if t.stage == stageProcessing {
+		return t.phaseOf(tr) == t.phase
 	}
 	return true
 }
 
 func (t *TransactionActor) working() bool {
-	return t.stage == stageProcessing || t.stage == stageCrediting || t.stage == stageReversing
-}
-
-func (t *TransactionActor) debitsApplied() bool {
-	for i := range t.transfers {
-		if t.transfers[i].action == models.LedgerTypeDebit && !t.transfers[i].applied {
-			return false
-		}
-	}
-	return true
+	return t.stage == stageProcessing || t.stage == stageReversing
 }
 
 // fireReversals sends the compensating operation to every leg that was
@@ -558,12 +603,13 @@ func (t *TransactionActor) advance(ctx actor.Context) {
 		return
 	}
 	switch t.stage {
-	case stageProcessing, stageCrediting:
-		switch {
-		case t.anyFailed():
+	case stageProcessing:
+		if t.anyFailed() {
 			t.fireReversals(ctx)
-		case t.stage == stageProcessing:
-			t.fireCredits(ctx)
+		} else {
+			// skip phases whose legs already applied (a resumed transaction)
+			for t.allDone() && t.nextPhase(ctx) {
+			}
 		}
 		// The next stage may have nothing in flight (nothing to undo, or
 		// every credit already applied).

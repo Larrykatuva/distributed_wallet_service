@@ -340,7 +340,8 @@ wallet/
 │   └── servers/
 │       ├── server.go       # Boots cluster, gRPC and HTTP; graceful shutdown on SIGTERM
 │       ├── http.go         # Chi server: middleware, /healthz, /readyz, timeouts
-│       └── grpc.go         # gRPC server: services, health, reflection
+│       ├── grpc.go         # gRPC server: services, health, reflection
+│       └── grpc_tls.go     # gRPC TLS / mutual TLS from GRPC_TLS_*
 ├── config/config.go        # Environment variable loading
 ├── proto/
 │   ├── actors/             # Actor messages (must be protobuf for remoting)
@@ -492,6 +493,8 @@ kubectl create secret generic wallet-secrets --namespace wallet \
 |---|---|---|
 | `PORT` | `3003` | HTTP server port |
 | `GRPC_PORT` | `3004` | gRPC server port |
+| `GRPC_TLS_CERT` / `GRPC_TLS_KEY` | empty | PEM certificate and key for the gRPC port; set both to serve TLS (1.3). Empty: plaintext, for local runs only |
+| `GRPC_TLS_CLIENT_CA` | empty | PEM CA for callers' certificates; when set, only callers with a certificate it signed get in (mutual TLS). Needs the two above |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:*` | Comma-separated allowed origins |
 | `SHUTDOWN_TIMEOUT` | `15s` | Grace period for draining on SIGTERM |
 | `TRANSACTION_TIMEOUT` | `30s` | Tick for re-sending undelivered legs and heartbeats; slow legs never fail. Keep well below `RECOVERY_STALE_AFTER` |
@@ -559,6 +562,8 @@ Mounted under `/v1`. Health: `GET /healthz` (liveness), `GET /readyz` (pings the
 ### gRPC
 
 Served on `GRPC_PORT`, with server reflection and the standard health service.
+
+**Mutual TLS.** With `GRPC_TLS_CERT`, `GRPC_TLS_KEY` and `GRPC_TLS_CLIENT_CA` set, the port only accepts callers holding a certificate signed by that CA (today the middleware gateway and the NestJS middleware); anything else fails the handshake. With none set it is plaintext and accepts any caller, and the wallet logs a warning at start-up. Certificates are read at start-up, so restart after rotating them. For local runs, `scripts/grpc-dev-certs.sh [extra host names]` makes a private CA, a server certificate for `localhost`/`127.0.0.1` and one client certificate per caller in `certs/grpc/` (git-ignored). Note: `07-ingress` ends TLS at nginx and speaks plaintext gRPC to the pod, so with mutual TLS on, callers must reach the `wallet-grpc` Service directly, or the ingress needs `backend-protocol: GRPCS` and a client certificate of its own.
 
 | Service | RPC | Description |
 |---|---|---|

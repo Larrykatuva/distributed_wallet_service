@@ -15,6 +15,13 @@ type Config struct {
 	Port     string
 	GrpcPort string
 
+	// gRPC TLS. With cert and key set the gRPC port serves TLS; with the
+	// client CA set too, only callers holding a certificate signed by that CA
+	// get in (mutual TLS). All empty: plaintext, for local runs only.
+	GrpcTLSCert     string
+	GrpcTLSKey      string
+	GrpcTLSClientCA string
+
 	// HTTP hardening
 	CorsAllowedOrigins []string
 	ShutdownTimeout    time.Duration
@@ -70,6 +77,10 @@ func Load() *Config {
 	return &Config{
 		Port:     getEnv("PORT", "3003"),
 		GrpcPort: getEnv("GRPC_PORT", "3004"),
+
+		GrpcTLSCert:     getEnv("GRPC_TLS_CERT", ""),
+		GrpcTLSKey:      getEnv("GRPC_TLS_KEY", ""),
+		GrpcTLSClientCA: getEnv("GRPC_TLS_CLIENT_CA", ""),
 
 		CorsAllowedOrigins: getEnvList("CORS_ALLOWED_ORIGINS", []string{"http://localhost:*"}),
 		ShutdownTimeout:    getEnvDuration("SHUTDOWN_TIMEOUT", 15*time.Second),

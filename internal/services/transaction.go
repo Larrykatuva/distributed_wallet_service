@@ -58,6 +58,11 @@ type Plan struct {
 //   - sum(debits) == sum(credits) == total_amount; fee <= total_amount
 //     (the fee is part of the total, carried by its own legs);
 //   - at least one debit is flagged is_initial;
+//   - except a deposit, where the money arrives from outside: no debit is
+//     initial, the initial credits (the arriving money) equal total_amount,
+//     the other debits (fees) equal the other credits, and a debit may only
+//     take from a wallet the deposit credits, at most what it credits there.
+//     The arriving money is credited first, so fees are paid out of it;
 //   - the merchant exists and owns at least one wallet in the transfers.
 func ValidateTransactionRequest(payload types.TransactionReqDto, wallets map[uuid.UUID]models.Wallet, merchant *models.Profile) (Plan, error) {
 	cur, ok := currency.Lookup(payload.Currency)
@@ -83,8 +88,11 @@ func ValidateTransactionRequest(payload types.TransactionReqDto, wallets map[uui
 		return Plan{}, invalid(fmt.Sprintf("fee %s must be between 0 and total_amount %s", payload.Fee, payload.TotalAmount))
 	}
 
-	var debits, credits int64
+	var debits, credits, arriving int64
 	initialDebits := 0
+	// deposits: arriving money and fee debits per wallet
+	arrivingTo := map[uuid.UUID]int64{}
+	debitFrom := map[uuid.UUID]int64{}
 	merchantOwnsWallet := false
 	seen := map[string]bool{}
 	legs := make([]actors.PlanEntry, 0, len(payload.Transfers))
@@ -110,11 +118,16 @@ func ValidateTransactionRequest(payload types.TransactionReqDto, wallets map[uui
 		switch tr.Action {
 		case models.LedgerTypeDebit:
 			debits += amount
+			debitFrom[tr.WalletID] += amount
 			if tr.IsInitial {
 				initialDebits++
 			}
 		case models.LedgerTypeCredit:
 			credits += amount
+			if tr.IsInitial {
+				arriving += amount
+				arrivingTo[tr.WalletID] += amount
+			}
 		}
 
 		legs = append(legs, actors.PlanEntry{
@@ -128,6 +141,28 @@ func ValidateTransactionRequest(payload types.TransactionReqDto, wallets map[uui
 	}
 	if !seen[cur.Code] {
 		return Plan{}, invalid(fmt.Sprintf("transfers are in %s but the transaction currency is %s", joinKeys(seen), cur.Code))
+	}
+	money := func(minor int64) string { return types.MoneyFromMinor(minor, cur.Exponent).String() }
+	if payload.Type == models.TransactionTypeDeposit {
+		switch {
+		case initialDebits > 0:
+			return Plan{}, invalid("a deposit's money arrives from outside: no debit may be marked is_initial")
+		case arriving == 0:
+			return Plan{}, invalid("a deposit needs at least one credit marked is_initial (the money arriving)")
+		case arriving != total:
+			return Plan{}, invalid(fmt.Sprintf("initial credits %s must equal total_amount %s", money(arriving), payload.TotalAmount))
+		case debits != credits-arriving:
+			return Plan{}, invalid(fmt.Sprintf("deposit debits %s must equal its other credits %s", money(debits), money(credits-arriving)))
+		}
+		for wid, out := range debitFrom {
+			if out > arrivingTo[wid] {
+				return Plan{}, invalid(fmt.Sprintf("a deposit may only debit a wallet it credits, at most what arrives there (wallet %s)", wid))
+			}
+		}
+		if !merchantOwnsWallet {
+			return Plan{}, invalid(fmt.Sprintf("merchant %s owns none of the wallets in transfers", merchant.ID))
+		}
+		return Plan{Currency: cur, TotalAmount: total, Fee: fee, Legs: legs}, nil
 	}
 	if debits != credits {
 		return Plan{}, invalid(fmt.Sprintf("transfers are unbalanced: debits %s != credits %s",

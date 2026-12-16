@@ -54,3 +54,5 @@ appLogs.txt
 .scannerwork
 *-appLogs.log
 # End of https://www.toptal.com/developers/gitignore/api/go,visualstudiocode
+### Local gRPC TLS certificates (scripts/grpc-dev-certs.sh) ###
+certs/

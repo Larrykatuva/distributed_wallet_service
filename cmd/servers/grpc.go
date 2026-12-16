@@ -27,7 +27,14 @@ func startGrpc(cfg *config.Config, svc routers.Services) (*grpc.Server, <-chan e
 		return grpc.NewServer(), errCh
 	}
 
-	server := grpc.NewServer()
+	opts, err := grpcTLS(cfg)
+	if err != nil {
+		lis.Close()
+		errCh <- err
+		return grpc.NewServer(), errCh
+	}
+
+	server := grpc.NewServer(opts...)
 	pbprofile.RegisterProfileServiceServer(server, grpchandlers.NewProfileGrpcHandler(svc.Profiles))
 	pbwallet.RegisterWalletServiceServer(server, grpchandlers.NewWalletGrpcHandler(svc.Wallets))
 	pbtransaction.RegisterTransactionServiceServer(server, grpchandlers.NewTransactionGrpcHandler(svc.Transactions))
