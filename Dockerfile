@@ -1,7 +1,11 @@
 # syntax=docker/dockerfile:1
 
 # --- Build stage -------------------------------------------------------------
-FROM golang:1.25-alpine AS builder
+# Runs on the building machine's chip and compiles for the target's, so an
+# image for another chip needs no emulation.
+FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS builder
+
+ARG TARGETARCH
 
 WORKDIR /src
 
@@ -11,7 +15,7 @@ RUN go mod download
 
 COPY . .
 
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/wallet ./cmd
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/wallet ./cmd
 
 # --- Runtime stage -------------------------------------------------------------
 FROM alpine:3.20
